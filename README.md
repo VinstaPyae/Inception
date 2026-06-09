@@ -4,47 +4,42 @@
 
 ## Description
 
-Inception is a system administration project that sets up a small web hosting infrastructure using Docker and Docker Compose. The goal is to deploy three containerised services — NGINX, WordPress with PHP-FPM, and MariaDB — that communicate over a private Docker network, with persistent data stored on the host machine via named volumes.
+Inception is a Docker-based web hosting project that deploys a small WordPress site with a secure reverse proxy and a database backend.
 
-The entire stack is launched with a single `make build` command. NGINX is the only public entry point, accepting HTTPS connections on port 443 using TLS 1.2 or 1.3. All service configuration is driven by environment variables and Docker secrets — no passwords are stored in the images or the repository.
+The goal is to provide a complete containerized environment where:
+- `nginx` terminates HTTPS traffic,
+- `wordpress` runs the PHP application,
+- `mariadb` stores all site content and user data.
 
-### Services
-
-| Container | Role | Internal Port |
-|-----------|------|--------------|
-| nginx | Reverse proxy, SSL termination | 443 (public) |
-| wordpress | PHP-FPM application server | 9000 (internal) |
-| mariadb | Database server | 3306 (internal) |
-
----
+The stack is managed with Docker Compose and uses persistent storage plus secret files to keep credentials out of source control.
 
 ## Instructions
 
 ### Prerequisites
 
-- Docker Engine (20.10+) and Docker Compose v2
-- A Linux virtual machine (required by the subject)
-- The domain `pzaw.42.fr` must resolve to your VM's local IP — add this to `/etc/hosts`:
-  ```
+- Docker Engine 20.10 or newer
+- Docker Compose v2
+- Linux host or VM
+- A host entry for `pzaw.42.fr` in `/etc/hosts`:
+  ```bash
   127.0.0.1  pzaw.42.fr
   ```
 
-### Setup
+### Setup and execution
 
-1. Clone the repository into an empty directory:
+1. Clone the repository:
    ```bash
    git clone <repo_url>
-   cd inception
    ```
 
-2. Create the secrets files (these are gitignored — you must create them manually):
+2. Create the required secret files:
    ```bash
    mkdir -p secrets
-   echo "your_root_password"   > secrets/db_root_password.txt
-   echo "your_db_password"     > secrets/db_password.txt
-   echo "your_admin_password"  > secrets/wp_admin_pw.txt
-   echo "your_user_password"   > secrets/wp_user_pw.txt
-   echo "your_db_wp_password"  > secrets/wp_db_password.txt
+   echo "your_root_password"  > secrets/db_root_password.txt
+   echo "your_db_password"    > secrets/db_password.txt
+   echo "your_admin_password" > secrets/wp_admin_pw.txt
+   echo "your_user_password"  > secrets/wp_user_pw.txt
+   echo "your_wp_db_password" > secrets/wp_db_password.txt
    ```
 
 3. Build and start the stack:
@@ -52,79 +47,85 @@ The entire stack is launched with a single `make build` command. NGINX is the on
    make build
    ```
 
-4. Open your browser and visit: `https://pzaw.42.fr`
-   A self-signed certificate warning will appear — this is expected. Accept it to continue.
+4. Open a browser and visit:
+   ```text
+   https://pzaw.42.fr
+   ```
 
-### Makefile Commands
+Accept the self-signed certificate warning to continue.
 
-| Command | Effect |
-|---------|--------|
-| `make build` | Create data directories + build images + start containers |
-| `make up` | Build images and start containers (data dirs must exist) |
-| `make down` | Stop and remove containers |
-| `make clean` | Stop containers and remove volumes |
-| `make fclean` | Full clean including host data directories |
-| `make restart` | Clean then rebuild everything from scratch |
+### Useful commands
 
----
+- `make build` — create data directories, build images, and start containers
+- `make up` — start the stack without recreating host data directories
+- `make down` — stop containers and remove them from Compose
+- `make clean` — stop containers and delete Docker volumes
+- `make fclean` — remove containers, volumes, and persistent host data
+- `make restart` — rebuild the stack from scratch
 
-## Project Description
+## Project description
 
-### Design Choices
+### What is included
 
-- **Base image**: `debian:bookworm` (Debian 12, penultimate stable as of 2026)
-- **Secrets management**: All passwords are stored in plain-text files under `secrets/` (gitignored) and mounted into containers at `/run/secrets/` via Docker secrets — never baked into images
-- **Port configuration**: `WP_PORT` and `MARIADB_PORT` are defined in `.env` and passed as build arguments, so a single `.env` change is enough to reconfigure any internal port
-- **First-run detection**: MariaDB uses `--init-file` to configure users and database only on the very first start (detected by absence of `/var/lib/mysql/mysql`); subsequent restarts skip setup entirely
+This repository includes the following sources:
+- `srcs/docker-compose.yml` — service definitions, volumes, and networks
+- `srcs/.env` — non-sensitive configuration values
+- `srcs/requirements/nginx/Dockerfile` — NGINX image build instructions
+- `srcs/requirements/nginx/conf/nginx.conf` — HTTPS reverse proxy configuration
+- `srcs/requirements/wordpress/Dockerfile` — WordPress image build instructions
+- `srcs/requirements/wordpress/tools/setup.sh` — WordPress installation and PHP-FPM startup script
+- `srcs/requirements/mariadb/Dockerfile` — MariaDB image build instructions
+- `srcs/requirements/mariadb/tools/entrypoint.sh` — database initialization script
+- `secrets/` — gitignored password files used by Docker secrets
+
+### Main design choices
+
+- Use Docker Compose to orchestrate the three service containers.
+- Keep sensitive values in `secrets/` rather than in the image or repository.
+- Persist data via volumes so WordPress content and database state survive container restarts.
+- Expose only NGINX publicly on port 443 and keep WordPress/MariaDB private.
 
 ### Virtual Machines vs Docker
 
-Virtual Machines run a complete guest operating system on top of a hypervisor. Each VM has its own kernel, consuming gigabytes of disk and hundreds of megabytes of RAM just for the OS layer. Boot times are measured in minutes.
+Virtual machines run a full guest OS with their own kernel, which uses more disk, memory, and slower startup times.
 
-Docker containers share the host kernel. They carry only the application and its libraries, not a full OS. A container starts in seconds and uses a fraction of the resources. The trade-off is that containers provide weaker isolation than VMs — a kernel-level exploit on the host affects all containers. VMs are appropriate when strong isolation or a different OS is required. Containers are appropriate for deploying multiple services efficiently on the same Linux host.
+Docker containers share the host kernel and only package the application and required libraries. They start faster and use fewer resources. For this project, Docker is the better choice because it provides lightweight isolation and simple service composition.
 
 ### Secrets vs Environment Variables
 
-Environment variables (`.env` / `env_file`) are convenient for non-sensitive configuration: domain names, usernames, database names, port numbers. They are visible via `docker inspect` and in shell output.
+Environment variables are convenient for non-sensitive settings like service ports or hostnames, but they can be visible in process listings and Docker inspect output.
 
-Docker secrets are mounted as files at `/run/secrets/<name>` inside the container. They are not exposed in `docker inspect`, not printed in logs, and not embedded in the image layers. Any credential — password, API key, token — belongs in a secret, not in an environment variable.
-
-In this project: `.env` holds config, `secrets/*.txt` holds passwords.
+Secrets are stored in files under `secrets/` and mounted into containers at runtime. This keeps passwords out of build context and repository history, which is more secure for credentials.
 
 ### Docker Network vs Host Network
 
-With `network: host`, the container shares the host's network stack directly. There is no network isolation — the container can reach and be reached on any port the host listens on. `--link` creates a direct static link between two containers, which is deprecated and inflexible.
+Host networking gives containers direct access to the host network stack and removes network isolation.
 
-A Docker bridge network (`driver: bridge`) creates a private internal network. Containers on it communicate using service names as hostnames (Docker's internal DNS). Ports are only exposed to the outside world when explicitly declared with `ports:`. In this project, only NGINX exposes port 443 — MariaDB and WordPress are unreachable from outside the Docker network.
+A Docker bridge network keeps containers isolated and allows them to communicate using service names internally. In this project, only NGINX is exposed to the host, while WordPress and MariaDB are reachable only from inside the Compose network.
 
 ### Docker Volumes vs Bind Mounts
 
-A bind mount directly maps a host path into a container: `- /host/path:/container/path`. Simple, but tightly couples the container to the host's directory structure.
+Bind mounts link a host directory directly into a container, which ties the container to the host path structure.
 
-A named volume is managed by Docker and appears in `docker volume ls`. It can be inspected with `docker volume inspect`, has a stable name independent of host paths, and survives `docker compose down` without the `-v` flag.
-
-This project uses named volumes configured with `driver_opts` to store data at a known host path (`/home/pzaw/data/`), satisfying both the named-volume requirement and the host-path requirement from the subject.
-
----
+Docker volumes are managed by Docker and offer a cleaner separation between container storage and host file layout. This project uses Docker volumes with mapped host paths so data remains persistent without baking the host directory into the container configuration.
 
 ## Resources
 
 ### Documentation
-- [Docker official documentation](https://docs.docker.com/)
-- [Docker Compose reference](https://docs.docker.com/compose/compose-file/)
-- [NGINX documentation](https://nginx.org/en/docs/)
-- [WordPress WP-CLI handbook](https://developer.wordpress.org/cli/commands/)
-- [MariaDB server documentation](https://mariadb.com/kb/en/documentation/)
-- [PHP-FPM configuration](https://www.php.net/manual/en/install.fpm.configuration.php)
-- [Docker secrets](https://docs.docker.com/engine/swarm/secrets/)
-- [PID 1 in Docker containers](https://cloud.google.com/architecture/best-practices-for-building-containers)
+- Docker: https://docs.docker.com/
+- Docker Compose: https://docs.docker.com/compose/compose-file/
+- NGINX: https://nginx.org/en/docs/
+- WordPress CLI: https://developer.wordpress.org/cli/commands/
+- MariaDB: https://mariadb.com/kb/en/documentation/
+- Docker secrets: https://docs.docker.com/engine/swarm/secrets/
 
-### AI Usage
+### AI usage
 
-Claude (Anthropic) was used during this project for the following purposes:
+AI assistance supported the project in the following ways:
 
-- **Conceptual explanations**: Understanding Docker networking, volume persistence, TLS configuration, and PID 1 behaviour in containers
-- **Code review**: Checking Dockerfiles and entrypoint scripts against the evaluation rules (no background processes, no infinite loops, no passwords in images)
-- **Documentation**: Help structure documentation
+- Conceptual explanations: Understanding Docker networking, volume persistence, TLS configuration, and PID 1 behaviour in containers
+- Code review: Checking Dockerfiles and entrypoint scripts against the evaluation rules (no background processes, no infinite loops, no passwords in images)
+- Documentation: Help structure documentation
+- Helping to describe the design decisions around Docker networking, volumes, and secrets versus environment variables.
+- Checking that the documentation covered the required comparisons between Virtual Machines and Docker, Docker Network and Host Network, and volumes versus bind mounts.
 
-All design decisions, code were validated manually.

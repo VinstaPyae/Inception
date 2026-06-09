@@ -1,158 +1,116 @@
-# User Documentation — Inception
+# User documentation — Inception
 
-## What Services Are Provided
+## What services are provided
 
-This stack runs three services together:
+This stack delivers a small web hosting platform composed of three services:
 
-| Service | What it does | How you reach it |
-|---------|-------------|-----------------|
-| **NGINX** | Handles all incoming HTTPS traffic, serves WordPress pages | `https://pzaw.42.fr` (port 443) |
-| **WordPress** | The website and admin panel | Via NGINX — no direct access |
-| **MariaDB** | Stores all WordPress content, users, settings | Internal only — no direct access |
+- `nginx` — the public HTTPS entry point and reverse proxy.
+- `wordpress` — the PHP application container hosting the WordPress site.
+- `mariadb` — the database server storing WordPress data.
 
-NGINX is the only door into the system. WordPress and MariaDB are not reachable from outside — they only talk to each other inside the private Docker network.
+Only `nginx` is exposed on port 443. `wordpress` and `mariadb` communicate internally through Docker and are not reachable directly from outside.
 
----
+## Start and stop the project
 
-## Starting the Project
+### Start the project for the first time
 
-### First time (or after `make fclean`)
+Run:
 ```bash
 make build
 ```
-This creates the data directories on the host, builds all Docker images, and starts all containers.
 
-### After a reboot or `make down`
+This command creates the required host directories, builds the Docker images, and starts all services.
+
+### Start the project again after shutdown
+
+If the stack has already been initialized, run:
 ```bash
 make up
 ```
-Rebuilds images if needed and starts all containers. Existing data is preserved.
 
----
+That starts the containers again and preserves existing data.
 
-## Stopping the Project
+### Stop or clean the project
 
-| Command | Effect |
-|---------|--------|
-| `make down` | Stops and removes containers. Data on disk is kept. |
-| `make clean` | Stops containers and removes Docker volumes. Data on disk is kept. |
-| `make fclean` | Removes everything including host data at `/home/pzaw/data/`. **Data is lost.** |
+- `make down` — stop and remove containers, while preserving persistent data.
+- `make clean` — stop containers and remove Docker volumes, preserving the host directories.
+- `make fclean` — remove containers, remove volumes, and delete host data directories under `/home/pzaw/data/`.
 
----
+## Access the website
 
-## Accessing the Website
-
-1. Make sure `pzaw.42.fr` resolves to your VM. Check `/etc/hosts` contains:
-   ```
+1. Make sure `pzaw.42.fr` resolves to the VM by checking `/etc/hosts`:
+   ```bash
    127.0.0.1  pzaw.42.fr
    ```
-
 2. Open a browser and go to:
-   ```
+   ```text
    https://pzaw.42.fr
    ```
+3. Accept the warning for the self-signed certificate.
 
-3. A **self-signed certificate warning** will appear. This is expected. Click "Advanced" → "Accept the risk and continue" (Firefox) or "Proceed anyway" (Chrome).
+The website is only available via HTTPS. `http://pzaw.42.fr` is not supported.
 
-4. The WordPress site will load.
+## Access the administration panel
 
-**HTTP does not work** — `http://pzaw.42.fr` will be refused. Only HTTPS on port 443 is accepted.
-
----
-
-## Accessing the Administration Panel
-
-1. Go to:
-   ```
+1. Visit:
+   ```text
    https://pzaw.42.fr/wp-admin
    ```
+2. Log in with:
+   - Username: `pmaster`
+   - Password: the content of `secrets/wp_admin_pw.txt`
 
-2. Log in with the administrator account:
-   - **Username**: `nmaster`
-   - **Password**: contents of `secrets/wp_admin_pw.txt`
+Once logged in, you can manage posts, themes, plugins, users, and site settings.
 
-3. From the dashboard you can edit pages, manage users, install plugins, and configure the site.
+## Locate and manage credentials
 
----
+Credentials are stored in the `secrets/` directory at the repository root. These files are not committed to Git.
 
-## Available Accounts
-
-### WordPress Administrator
-- Username: `nmaster`
-- Password: stored in `secrets/wp_admin_pw.txt`
-- Role: Full admin access
-
-### WordPress Regular User
-- Username: `wpeditor`
-- Password: stored in `secrets/wp_user_pw.txt`
-- Role: Author (can write posts, add comments)
-
-### Database Access (for troubleshooting)
-To log into the MariaDB database directly:
-```bash
-docker exec -it mariadb mariadb -u wpuser -p wordpress
-# enter password from secrets/db_password.txt
-```
-
-To log in as root:
-```bash
-docker exec -it mariadb mariadb -u root -p
-# enter password from secrets/db_root_password.txt
-```
-
----
-
-## Locating and Managing Credentials
-
-All credentials are stored in the `secrets/` directory at the repository root. These files are **never committed to git**.
-
-| File | Contains |
-|------|----------|
+| Secret file | What it contains |
+|-------------|------------------|
 | `secrets/db_root_password.txt` | MariaDB root password |
-| `secrets/db_password.txt` | MariaDB password for the WordPress user (`wpuser`) |
-| `secrets/wp_admin_pw.txt` | WordPress administrator password (`nmaster`) |
-| `secrets/wp_user_pw.txt` | WordPress regular user password (`wpeditor`) |
-| `secrets/wp_db_password.txt` | Password WordPress uses to connect to the database |
+| `secrets/db_password.txt` | Password for the WordPress database user `wpuser` |
+| `secrets/wp_admin_pw.txt` | WordPress admin password for `pmaster` |
+| `secrets/wp_user_pw.txt` | Password for the regular WordPress user `wpeditor` |
+| `secrets/wp_db_password.txt` | Password WordPress uses to connect to MariaDB |
 
 To change a password:
-1. Edit the relevant file in `secrets/`
-2. Run `make fclean` to wipe the database
-3. Run `make build` to recreate everything with the new password
+1. Update the appropriate file in `secrets/`.
+2. Run:
+   ```bash
+   make fclean
+   make build
+   ```
 
----
+## Check services are running correctly
 
-## Checking That Services Are Running
-
-### Quick status check
+### Check service status
 ```bash
 docker compose -f srcs/docker-compose.yml ps
 ```
-All three containers (`mariadb`, `wordpress`, `nginx`) should show status `running`.
 
-### Check logs for a specific service
+All three containers (`mariadb`, `wordpress`, and `nginx`) should show `running`.
+
+### View service logs
 ```bash
-docker compose -f srcs/docker-compose.yml logs mariadb
-docker compose -f srcs/docker-compose.yml logs wordpress
-docker compose -f srcs/docker-compose.yml logs nginx
+docker compose -f srcs/docker-compose.yml logs -f nginx
 ```
 
-### Verify the website is responding
+Replace `nginx` with `wordpress` or `mariadb` to inspect other services.
+
+### Confirm the website is reachable
 ```bash
 curl -k https://pzaw.42.fr
 ```
-Should return HTML. The `-k` flag skips certificate validation for the self-signed cert.
 
-### Verify TLS version
+### Confirm TLS connectivity
 ```bash
 openssl s_client -connect pzaw.42.fr:443 -tls1_2
 ```
-Should connect successfully. TLS 1.0 and 1.1 are rejected.
 
-### Verify volumes exist and contain data
+### Inspect persistent data
 ```bash
 docker volume ls
-docker volume inspect inception-main_DB
-docker volume inspect inception-main_WordPress
 ls /home/pzaw/data/mariadb
 ls /home/pzaw/data/wordpress
 ```
