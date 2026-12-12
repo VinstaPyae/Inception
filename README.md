@@ -29,7 +29,7 @@ The stack is managed with Docker Compose and uses persistent storage plus secret
 
 1. Clone the repository:
    ```bash
-   git clone <repo_url>
+   git clone https://github.com/VinstaPyae/Inception.git
    ```
 
 2. Create the required secret files:
